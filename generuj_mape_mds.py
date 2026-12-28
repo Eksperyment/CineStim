@@ -5,6 +5,7 @@ import pandas as pd
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 from sklearn.manifold import MDS
+from sklearn.metrics import pairwise_distances, r2_score
 import plotly.graph_objects as go
 
 
@@ -36,10 +37,16 @@ df["MDS_1"] = coords[:, 0]
 df["MDS_2"] = coords[:, 1]
 
 
-df["Dominująca_emocja"] = df[m_cols].idxmax(axis=1).str.replace("_M", "", regex=False)
-df["Max_M"] = df[m_cols].max(axis=1)
-df["Średnia_emocji_M"] = df[m_cols].mean(axis=1)
-df["SD_emocji_M"] = df[m_cols].std(axis=1, ddof=1)
+orig_dist = pairwise_distances(X_scaled, metric="euclidean")
+mds_dist = pairwise_distances(coords, metric="euclidean")
+
+iu = np.triu_indices_from(orig_dist, k=1)
+d_orig = orig_dist[iu]
+d_mds = mds_dist[iu]
+
+r2_val = float(r2_score(d_orig, d_mds))
+corr_val = float(np.corrcoef(d_orig, d_mds)[0, 1])
+explained_var_pct = float((corr_val ** 2) * 100.0)
 
 
 def load_small_image_data_uri(film_id):
@@ -52,7 +59,6 @@ def load_small_image_data_uri(film_id):
                 b64 = base64.b64encode(f.read()).decode("utf-8")
             return f"data:image/{mime};base64,{b64}"
     return ""
-
 
 records = []
 hover_texts = []
@@ -68,58 +74,40 @@ for idx, row in df.iterrows():
 
     records.append({
         "film": str(row["Film"]),
-        "dominant": str(row["Dominująca_emocja"]),
         "mds1": round(float(row["MDS_1"]), 3),
         "mds2": round(float(row["MDS_2"]), 3),
-        "mean_all": round(float(row["Średnia_emocji_M"]), 2),
-        "sd_all": round(float(row["SD_emocji_M"]), 2),
-        "max_m": round(float(row["Max_M"]), 2),
         "img_uri": img_uri,
         "emotions": em_stats_sorted
     })
 
     top3_str = ", ".join([f"{e['emotion']}: {e['mean']:.2f}" for e in em_stats_sorted[:3]])
     hover_texts.append(
-        f"<b>{row['Film']}</b> ({row['Dominująca_emocja']})<br>"
-        f"MDS1: {row['MDS_1']:.2f} | MDS2: {row['MDS_2']:.2f}<br>"
-        f"Śr. emocji: {row['Średnia_emocji_M']:.2f} (SD={row['SD_emocji_M']:.2f})<br>"
-        f"Top 3: {top3_str}"
+        f"<b>Bodziec: {row['Film']}</b><br>"
+        f"MDS 1: {row['MDS_1']:.2f} | MDS 2: {row['MDS_2']:.2f}<br>"
+        f"Najwyższe M: {top3_str}"
     )
 
 
-palette = {
-    "Radość": "#4361ee",
-    "Duma": "#e63946",
-    "Smutek": "#0096c7",
-    "Strach": "#7209b7",
-    "Wstyd": "#00b4d8",
-    "Wstręt": "#f4a261",
-    "Zaskoczenie": "#f72585",
-    "Złość": "#8ac926",
-    "Żal": "#6c757d"
-}
+single_color = "#2563eb"
 
 fig = go.Figure()
-
-for em_name, grp in df.groupby("Dominująca_emocja"):
-    idxs = grp.index.tolist()
-    fig.add_trace(go.Scatter(
-        x=grp["MDS_1"],
-        y=grp["MDS_2"],
-        mode="markers+text",
-        name=em_name,
-        text=grp["Film"],
-        textposition="top center",
-        textfont=dict(size=10),
-        marker=dict(
-            size=11,
-            color=palette.get(em_name, "#333333"),
-            line=dict(width=1, color="#222222")
-        ),
-        customdata=idxs,
-        hovertext=[hover_texts[i] for i in idxs],
-        hovertemplate="%{hovertext}<extra></extra>"
-    ))
+fig.add_trace(go.Scatter(
+    x=df["MDS_1"],
+    y=df["MDS_2"],
+    mode="markers+text",
+    showlegend=False,
+    text=df["Film"],
+    textposition="top center",
+    textfont=dict(size=10, color="#1f2937"),
+    marker=dict(
+        size=11,
+        color=single_color,
+        line=dict(width=1, color="#1e3a8a")
+    ),
+    customdata=list(range(len(df))),
+    hovertext=hover_texts,
+    hovertemplate="%{hovertext}<extra></extra>"
+))
 
 fig.update_layout(
     title="Dwuwymiarowa mapa bodźców eksperymentalnych (MDS)",
@@ -129,7 +117,7 @@ fig.update_layout(
     template="plotly_white",
     height=640,
     margin=dict(l=50, r=20, t=55, b=50),
-    legend=dict(title="Dominująca emocja")
+    showlegend=False
 )
 
 plot_html = fig.to_html(full_html=False, include_plotlyjs="cdn")
@@ -139,9 +127,8 @@ mds_params = {
     "n_stimuli": int(len(df)),
     "n_emotions": int(len(emotions)),
     "stress": round(float(mds.stress_), 4),
-    "n_iter": int(mds.n_iter_),
-    "preprocessing": "StandardScaler (z-score) na średnich *_M",
-    "metric": "Euklidesowa (2D MDS)"
+    "explained_var": round(explained_var_pct, 2),
+    "r2": round(r2_val, 4)
 }
 
 html_page = f"""<!doctype html>
@@ -165,7 +152,7 @@ html_page = f"""<!doctype html>
       margin-bottom: 14px;
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
+      gap: 20px;
       font-size: 13px;
     }}
     .main-grid {{
@@ -225,10 +212,10 @@ html_page = f"""<!doctype html>
 </head>
 <body>
   <div class="params-bar">
-    <div><strong>Parametry MDS:</strong> 2 wymiary | {mds_params["n_stimuli"]} bodźców | {mds_params["n_emotions"]} emocji</div>
-    <div><strong>Stress:</strong> {mds_params["stress"]}</div>
-    <div><strong>Iteracje:</strong> {mds_params["n_iter"]}</div>
-    <div><strong>Standaryzacja:</strong> {mds_params["preprocessing"]}</div>
+    <div><strong>STRESS:</strong> {mds_params["stress"]}</div>
+    <div><strong>WYJAŚNIONA WARIANCJA:</strong> {mds_params["explained_var"]}%</div>
+    <div><strong>WSPÓŁCZYNNIK DOPASOWANIA R2:</strong> {mds_params["r2"]}</div>
+    <div><strong>Układ:</strong> 2 wymiary | {mds_params["n_stimuli"]} bodźców | {mds_params["n_emotions"]} emocji</div>
   </div>
 
   <div class="main-grid">
@@ -255,14 +242,11 @@ html_page = f"""<!doctype html>
       ).join("");
 
       document.getElementById("details").innerHTML = `
-        <div style="margin-top:8px;"><strong>Bodziec:</strong> ${{rec.film}} (<em>${{rec.dominant}}</em>)</div>
+        <div style="margin-top:8px;"><strong>Bodziec:</strong> ${{rec.film}}</div>
         ${{imgHtml}}
         <div class="stat-grid">
           <div><strong>MDS 1:</strong> ${{rec.mds1}}</div>
           <div><strong>MDS 2:</strong> ${{rec.mds2}}</div>
-          <div><strong>Śr. (9 emocji):</strong> ${{rec.mean_all}}</div>
-          <div><strong>SD (9 emocji):</strong> ${{rec.sd_all}}</div>
-          <div style="grid-column: span 2;"><strong>Maks. średnia emocji:</strong> ${{rec.max_m}}</div>
         </div>
         <table class="em-table">
           <thead><tr><th>Emocja</th><th>Statystyki</th></tr></thead>
