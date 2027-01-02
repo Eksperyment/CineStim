@@ -44,6 +44,9 @@ iu = np.triu_indices_from(orig_dist, k=1)
 d_orig = orig_dist[iu]
 d_mds = mds_dist[iu]
 
+denom_mds_sq = float(np.sum(d_mds ** 2))
+stress_1 = float(np.sqrt(np.sum((d_orig - d_mds) ** 2) / denom_mds_sq)) if denom_mds_sq > 0 else 0.0
+
 r2_val = float(r2_score(d_orig, d_mds))
 corr_val = float(np.corrcoef(d_orig, d_mds)[0, 1])
 explained_var_pct = float((corr_val ** 2) * 100.0)
@@ -127,6 +130,7 @@ mds_params = {
     "n_stimuli": int(len(df)),
     "n_emotions": int(len(emotions)),
     "stress": round(float(mds.stress_), 4),
+    "stress_1": round(stress_1, 4),
     "explained_var": round(explained_var_pct, 2),
     "r2": round(r2_val, 4)
 }
@@ -213,6 +217,7 @@ html_page = f"""<!doctype html>
 <body>
   <div class="params-bar">
     <div><strong>STRESS:</strong> {mds_params["stress"]}</div>
+    <div><strong>STRESS-1:</strong> {mds_params["stress_1"]}</div>
     <div><strong>WYJAŚNIONA WARIANCJA:</strong> {mds_params["explained_var"]}%</div>
     <div><strong>WSPÓŁCZYNNIK DOPASOWANIA R2:</strong> {mds_params["r2"]}</div>
     <div><strong>Układ:</strong> 2 wymiary | {mds_params["n_stimuli"]} bodźców | {mds_params["n_emotions"]} emocji</div>
